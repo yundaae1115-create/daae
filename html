@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>심스페이스 멀티플레이어</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap');
+        
+        :root {
+            --bg-deep: #050510;
+            --p1-color: #ff4d4d;
+            --p2-color: #4d79ff;
+            --p3-color: #4dff88;
+            --p4-color: #ffcc4d;
+        }
+
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background-color: var(--bg-deep);
+            color: white;
+            overflow: hidden;
+            height: 100vh;
+            margin: 0;
+        }
+
+        /* Star Background */
+        .stars {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(ellipse at bottom, #1B2735 0%, #090A0F 100%);
+            z-index: -1;
+        }
+
+        /* Board Layout */
+        .game-container {
+            display: grid;
+            grid-template-areas: 
+                "top top top top top top top"
+                "left center center center center center right"
+                "left center center center center center right"
+                "left center center center center center right"
+                "bottom bottom bottom bottom bottom bottom bottom";
+            grid-template-columns: repeat(7, 1fr);
+            grid-template-rows: repeat(5, 1fr);
+            gap: 4px;
+            width: 95vw;
+            height: 85vh;
+            max-width: 1000px;
+            margin: 20px auto;
+        }
+
+        .board-tile {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.75rem;
+            transition: all 0.3s;
+        }
+
+        .corner { background: rgba(255, 255, 255, 0.15); font-weight: bold; }
+
+        /* Player Tokens */
+        .token {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            position: absolute;
+            border: 2px solid white;
+            box-shadow: 0 0 10px rgba(255,255,255,0.5);
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 20;
+        }
+
+        .token-p1 { background: var(--p1-color); }
+        .token-p2 { background: var(--p2-color); }
+        .token-p3 { background: var(--p3-color); }
+        .token-p4 { background: var(--p4-color); }
+
+        /* Center Dashboard */
+        .dashboard {
+            grid-area: center;
+            background: rgba(0, 0, 0, 0.4);
+            border-radius: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            border: 1px inset rgba(255,255,255,0.1);
+        }
+
+        /* Dice Animation */
+        .dice {
+            width: 60px;
+            height: 60px;
+            background: white;
+            color: black;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            font-weight: 900;
+            margin-bottom: 20px;
+            cursor: pointer;
+            box-shadow: 0 0 20px rgba(255,255,255,0.3);
+        }
+
+        .rolling { animation: roll 0.2s infinite; }
+        @keyframes roll {
+            0% { transform: rotate(0deg) scale(1); }
+            50% { transform: rotate(180deg) scale(1.1); }
+            100% { transform: rotate(360deg) scale(1); }
+        }
+
+        /* UI Overlays */
+        #setup-overlay {
+            background: rgba(5, 5, 16, 0.95);
+            z-index: 100;
+        }
+
+        .player-card {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 10px;
+            padding: 10px;
+            margin: 5px;
+            width: 150px;
+            text-align: center;
+            border-left: 5px solid transparent;
+        }
+
+        .active-turn { border-left-color: #4cc9f0; background: rgba(76, 201, 240, 0.1); transform: scale(1.05); }
+
+        .modal-card {
+            animation: pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes pop {
+            from { transform: scale(0.8); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="stars"></div>
+
+    <!-- Setup Screen -->
+    <div id="setup-overlay" class="fixed inset-0 flex flex-col items-center justify-center p-6">
+        <h1 class="text-5xl font-black mb-8 text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-purple-500">SIMSPACE</h1>
+        <p class="mb-8 text-gray-400">함께 즐길 인원수를 선택하세요</p>
+        <div class="flex gap-4">
+            <button onclick="startGame(2)" class="bg-blue-600 hover:bg-blue-500 px-8 py-4 rounded-xl font-bold text-xl">2명</button>
+            <button onclick="startGame(3)" class="bg-purple-600 hover:bg-purple-500 px-8 py-4 rounded-xl font-bold text-xl">3명</button>
+            <button onclick="startGame(4)" class="bg-red-600 hover:bg-red-500 px-8 py-4 rounded-xl font-bold text-xl">4명</button>
+        </div>
+    </div>
+
+    <!-- Main Game UI -->
+    <div class="flex flex-col h-screen">
+        <!-- Player Stats Bar -->
+        <div id="player-bar" class="flex justify-center p-4 gap-2">
+            <!-- Dynamic Player Cards -->
+        </div>
+
+        <!-- The Board -->
+        <div id="board" class="game-container">
+            <!-- Tiles generated by JS -->
+            <div class="dashboard">
+                <div id="dice-result" class="dice">?</div>
+                <div id="turn-info" class="text-xl font-bold mb-4 text-blue-300">플레이어 1의 차례</div>
+                <button id="roll-btn" class="bg-gradient-to-r from-blue-500 to-indigo-600 px-8 py-3 rounded-full font-bold shadow-lg hover:brightness-110 active:scale-95 transition-all">
+                    주사위 던지기
+                </button>
+                <div id="status-msg" class="mt-4 text-sm text-gray-400 italic">심스페이스에 오신 것을 환영합니다!</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Card Modal -->
+    <div id="card-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center z-50 p-4">
+        <div id="modal-body" class="bg-gray-900 border-2 border-white/20 p-8 rounded-3xl max-w-sm w-full text-center modal-card">
+            <div id="card-type" class="text-xs font-bold uppercase tracking-widest mb-2 py-1 px-3 rounded-full inline-block"></div>
+            <h2 id="card-title" class="text-2xl font-bold mb-4"></h2>
+            <p id="card-desc" class="text-gray-300 mb-8 leading-relaxed"></p>
+            <button id="close-modal" class="w-full bg-white text-black font-bold py-3 rounded-xl hover:bg-gray-200">확인 및 완료</button>
+        </div>
+    </div>
+
+    <script>
+        const BOARD_SIZE = 20; // 7x5 board periphery = 7+4+7+2 = 20 tiles
+        let playerCount = 2;
+        let currentPlayer = 0;
+        let players = [];
+        let isRolling = false;
+
+        const tileData = [
+            { id: 0, name: "지구(출발)", type: "corner", icon: "🚀", color: "bg-green-600" },
+            { id: 1, name: "설렘 행성", type: "emotion", icon: "🥰" },
+            { id: 2, name: "블랙홀", type: "event", icon: "🕳️" },
+            { id: 3, name: "기쁨 은하", type: "emotion", icon: "😄" },
+            { id: 4, name: "칭찬 미션", type: "mission", icon: "📜" },
+            { id: 5, name: "슬픔 성운", type: "emotion", icon: "😢" },
+            { id: 6, name: "정거장", type: "corner", icon: "⛽", color: "bg-yellow-600" },
+            { id: 7, name: "불안 위성", type: "emotion", icon: "😰" },
+            { id: 8, name: "깜짝 선물", type: "event", icon: "🎁" },
+            { id: 9, name: "분노 화산", type: "emotion", icon: "😡" },
+            { id: 10, name: "무중력 쉼터", type: "corner", icon: "🧘", color: "bg-blue-600" },
+            { id: 11, name: "감사 혜성", type: "emotion", icon: "🙏" },
+            { id: 12, name: "진실의 문", type: "mission", icon: "🔑" },
+            { id: 13, name: "지루함 늪", type: "emotion", icon: "😐" },
+            { id: 14, name: "텔레포트", type: "event", icon: "🌀" },
+            { id: 15, name: "심스 기지", type: "corner", icon: "🏛️", color: "bg-purple-600" },
+            { id: 16, name: "호기심 별", type: "emotion", icon: "🧐" },
+            { id: 17, name: "협력 미션", type: "mission", icon: "🤝" },
+            { id: 18, name: "평온 바다", type: "emotion", icon: "🌊" },
+            { id: 19, name: "소원 운석", type: "event", icon: "☄️" }
+        ];
+
+        const cards = {
+            emotion: [
+                { title: "나의 감정", desc: "이 행성에 도착하니 어떤 기분이 드나요? 그 감정을 느꼈던 최근 경험을 말해주세요.", star: 2 },
+                { title: "감정 색깔", desc: "지금 이 감정을 색깔로 표현한다면 어떤 색일까요? 이유도 함께 말해주세요.", star: 2 },
+                { title: "감정 조절", desc: "이런 기분이 들 때 나를 기분 좋게 만드는 나만의 방법은?", star: 3 }
+            ],
+            mission: [
+                { title: "칭찬 릴레이", desc: "왼쪽에 앉은 친구에게 최근 고마웠던 점이나 훌륭한 점 한 가지를 말해주세요.", star: 4 },
+                { title: "눈 맞춤", desc: "모든 플레이어와 3초씩 눈을 맞추며 미소 지어보세요.", star: 3 },
+                { title: "하이파이브", desc: "모든 사람과 기분 좋게 하이파이브를 하세요!", star: 2 }
+            ],
+            event: [
+                { title: "우주 보석", desc: "우주 먼지 속에서 보석을 발견했습니다! 별을 더 얻으세요.", star: 5 },
+                { title: "연료 부족", desc: "잠시 쉬어갑니다. 다음 사람에게 순서를 양보하세요.", star: 0 },
+                { title: "중력 역전", desc: "모든 플레이어가 별을 1개씩 당신에게 선물합니다.", star: 1 }
+            ]
+        };
+
+        function startGame(count) {
+            playerCount = count;
+            document.getElementById('setup-overlay').style.display = 'none';
+            
+            // Initialize Players
+            for(let i=0; i<count; i++) {
+                players.push({
+                    id: i,
+                    pos: 0,
+                    stars: 0,
+                    colorClass: `token-p${i+1}`
+                });
+            }
+
+            renderBoard();
+            renderPlayerStats();
+            updateTokens();
+        }
+
+        function renderBoard() {
+            const board = document.getElementById('board');
+            // Mapping path indices to grid areas
+            // Top: 0,1,2,3,4,5,6
+            // Right: 7,8,9
+            // Bottom: 10,11,12,13,14,15,16 (reversed)
+            // Left: 17,18,19 (reversed)
+            const gridMap = [
+                "1/1", "1/2", "1/3", "1/4", "1/5", "1/6", "1/7", // Top
+                "2/7", "3/7", "4/7",                             // Right
+                "5/7", "5/6", "5/5", "5/4", "5/3", "5/2", "5/1", // Bottom
+                "4/1", "3/1", "2/1"                              // Left
+            ];
+
+            tileData.forEach((tile, index) => {
+                const el = document.createElement('div');
+                el.id = `tile-${index}`;
+                el.className = `board-tile ${tile.color || ''} ${tile.type === 'corner' ? 'corner' : ''}`;
+                el.style.gridArea = gridMap[index];
+                el.innerHTML = `
+                    <span class="text-xl">${tile.icon}</span>
+                    <span class="mt-1 text-center font-bold px-1">${tile.name}</span>
+                    <div id="container-${index}" class="flex flex-wrap gap-1 mt-1 justify-center"></div>
+                `;
+                board.appendChild(el);
+            });
+        }
+
+        function renderPlayerStats() {
+            const bar = document.getElementById('player-bar');
+            bar.innerHTML = '';
+            players.forEach((p, i) => {
+                const card = document.createElement('div');
+                card.id = `player-card-${i}`;
+                card.className = `player-card ${i === currentPlayer ? 'active-turn' : ''}`;
+                card.innerHTML = `
+                    <div class="flex items-center justify-center gap-2 mb-1">
+                        <div class="w-3 h-3 rounded-full ${p.colorClass}"></div>
+                        <span class="font-bold text-sm">P${i+1}</span>
+                    </div>
+                    <div class="text-xs text-yellow-400">✨ 별: ${p.stars}</div>
+                `;
+                bar.appendChild(card);
+            });
+        }
+
+        function updateTokens() {
+            // Remove all existing tokens
+            document.querySelectorAll('.token').forEach(t => t.remove());
+            
+            players.forEach(p => {
+                const container = document.getElementById(`container-${p.pos}`);
+                const token = document.createElement('div');
+                token.className = `token ${p.colorClass}`;
+                container.appendChild(token);
+            });
+        }
+
+        document.getElementById('roll-btn').onclick = async function() {
+            if(isRolling) return;
+            isRolling = true;
+            
+            const diceEl = document.getElementById('dice-result');
+            const rollBtn = document.getElementById('roll-btn');
+            
+            diceEl.classList.add('rolling');
+            rollBtn.disabled = true;
+
+            // Simulate rolling
+            await new Promise(r => setTimeout(r, 1000));
+            
+            const roll = Math.floor(Math.random() * 6) + 1;
+            diceEl.classList.remove('rolling');
+            diceEl.innerText = roll;
+            
+            movePlayer(roll);
+        };
+
+        function movePlayer(steps) {
+            let p = players[currentPlayer];
+            let currentStep = 0;
+            
+            const interval = setInterval(() => {
+                p.pos = (p.pos + 1) % BOARD_SIZE;
+                updateTokens();
+                currentStep++;
+                
+                if(currentStep >= steps) {
+                    clearInterval(interval);
+                    setTimeout(() => handleTileLanding(p.pos), 500);
+                }
+            }, 300);
+        }
+
+        function handleTileLanding(pos) {
+            const tile = tileData[pos];
+            const p = players[currentPlayer];
+            
+            if(tile.type === 'corner') {
+                document.getElementById('status-msg').innerText = `${tile.name}에 머물며 에너지를 충전합니다.`;
+                nextTurn();
+                return;
+            }
+
+            const category = tile.type; // emotion, mission, event
+            const cardList = cards[category];
+            const card = cardList[Math.floor(Math.random() * cardList.length)];
+            
+            showModal(category, card);
+        }
+
+        function showModal(type, card) {
+            const modal = document.getElementById('card-modal');
+            const title = document.getElementById('card-title');
+            const desc = document.getElementById('card-desc');
+            const badge = document.getElementById('card-type');
+            
+            badge.innerText = type === 'emotion' ? '감정 행성' : (type === 'mission' ? '특급 미션' : '우주 돌발');
+            badge.className = `text-xs font-bold uppercase tracking-widest mb-2 py-1 px-3 rounded-full inline-block ${
+                type === 'emotion' ? 'bg-blue-600' : (type === 'mission' ? 'bg-purple-600' : 'bg-red-600')
+            }`;
+            
+            title.innerText = card.title;
+            desc.innerText = card.desc;
+            
+            document.getElementById('close-modal').onclick = () => {
+                players[currentPlayer].stars += card.star;
+                modal.classList.add('hidden');
+                nextTurn();
+            };
+            
+            modal.classList.remove('hidden');
+        }
+
+        function nextTurn() {
+            currentPlayer = (currentPlayer + 1) % playerCount;
+            
+            document.getElementById('turn-info').innerText = `플레이어 ${currentPlayer + 1}의 차례`;
+            document.getElementById('roll-btn').disabled = false;
+            document.getElementById('dice-result').innerText = "?";
+            isRolling = false;
+            
+            renderPlayerStats();
+        }
+    </script>
+</body>
+</html>
